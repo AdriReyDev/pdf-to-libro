@@ -1,0 +1,8 @@
+{
+  "preguntas": [
+    { "enunciado": "¿Qué hace <code>onCreateViewHolder</code>?", "opciones": ["Rellena una fila", "Infla el XML de una fila", "Cuenta los elementos", "Borra una fila"], "correcta": 1, "explicacion": "Se llama solo cuando hace falta <b>crear</b> una fila nueva." },
+    { "enunciado": "¿Cuántas veces se infla el XML de una fila al hacer scroll?", "opciones": ["Una por elemento", "Solo las necesarias para llenar la pantalla", "Ninguna", "Una por scroll"], "correcta": 1, "explicacion": "Las filas que salen se reciclan." },
+    { "enunciado": "Para notificar un cambio en la posición 3 se usa…", "opciones": ["notifyItemChanged(3)", "notifyAll()", "refresh()", "invalidate(3)"], "correcta": 0, "explicacion": "Es el método específico del Adapter." },
+    { "enunciado": "¿Qué clase calcula la diferencia entre dos listas?", "opciones": ["ListView", "DiffUtil", "Recycler", "ViewBinding"], "correcta": 3, "explicacion": "DiffUtil compara listas y ViewBinding no. (Ejemplo con la letra d a propósito.)" }
+  ]
+}

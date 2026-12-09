@@ -1,0 +1,12 @@
+{
+  "titulo": "Título del libro",
+  "idioma": "es",
+  "acento": "#dd6b20",
+  "cabecera_libro": "TÍTULO CORTO · MATERIA",
+  "etiquetas": {
+    "listado": "Listado",
+    "figura": "Figura",
+    "vista_previa": "Vista previa",
+    "salida": "Salida de una ejecución real"
+  }
+}

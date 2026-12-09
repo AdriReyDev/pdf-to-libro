@@ -1,0 +1,3 @@
+[
+  { "id": "c1", "pagina": 5, "original": "El Adapter infla el layout en onBindViewHolder.", "correcto": "El layout se infla en onCreateViewHolder; onBindViewHolder solo rellena datos.", "fuente": "Documentación oficial de Android, RecyclerView.Adapter" }
+]
