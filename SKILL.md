@@ -125,7 +125,8 @@ Chromium no admite `string-set`, `target-counter` ni `leader()`, así que `build
 2. **Nada de texto a la derecha** del encabezado del listado ni de la cabecera de página: sin `float:right` ni `@top-right`. La nota del listado va en una franja `<div class="lpie">` debajo del código y el título corrido, entero y a la izquierda, en `@top-left`.
 3. **La vista previa va siempre debajo** del código (`<div class="vp">`), nunca a su derecha (ver más abajo).
 4. Okular nunca copia los espacios iniciales (tampoco en PDF de Chromium), así que el libro avisa de que se reindente con el atajo del IDE (p. ej. Ctrl+Alt+L en Android Studio).
-5. No se tocan `code()`, `.code table` ni la cabecera de página sin repetir `okular_copy_test.sh` con todos los listados en `malos 0`.
+5. **Líneas seguidas que empiezan con la misma palabra** (varios `import …` consecutivos, bloques de `val …`): Okular las lee como una columna y copia «importimportimport…». Pon un comentario corto encima de cada una (como en los listados del libro) o intercala líneas distintas. Se detecta con `okular_copy_test.sh`.
+6. No se tocan `code()`, `.code table` ni la cabecera de página sin repetir `okular_copy_test.sh` con todos los listados en `malos 0`.
 
 ## Vista previa visual de cada bloque de código
 
