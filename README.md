@@ -1,4 +1,4 @@
-# pdf-to-libro
+# pdf-to-book
 
 Skill de Claude que convierte apuntes, temarios o prácticas (PDF, .docx, .md o texto) en un **libro de texto PDF** maquetado estilo FP: teoría, figuras SVG propias, ejemplos verificados, ejercicios graduados, solucionario y **código copiable en Okular** (sin líneas desplazadas ni números de línea copiados).
 

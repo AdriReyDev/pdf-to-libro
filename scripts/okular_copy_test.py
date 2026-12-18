@@ -44,7 +44,8 @@ def modo_raw():
                 pos = k + len(nos(l))
             return True
         ok = any(en_orden(p) for p in pags)
-        print(os.path.relpath(f, a.src), 'OK' if ok else 'FALTA/ALTERADO'); bad += not ok
+        partido = not ok and any(en_orden(pags[i] + '\n' + pags[i + 1]) for i in range(len(pags) - 1))   # listado partido entre dos páginas (listado_partible_desde > 0)
+        print(os.path.relpath(f, a.src), 'OK' if ok else ('OK (partido entre páginas: al copiarlo entran la cabecera y el número de página)' if partido else 'FALTA/ALTERADO')); bad += not (ok or partido)
     print('malos', bad); return bad
 
 usar_okular = not a.raw and all(shutil.which(x) for x in ('okular', 'xdotool', 'xclip'))
@@ -55,12 +56,23 @@ from PIL import ImageGrab
 env = dict(os.environ, DISPLAY=a.display)
 sh = lambda c: subprocess.run(c, shell=True, env=env, capture_output=True, text=True).stdout
 W, T = cargar_palabras()
-def abrir(p):
-    """Abre Okular directamente en la página p (más fiable que ir a la página con ctrl+g)."""
-    sh('pkill okular'); time.sleep(1)
-    subprocess.Popen(['okular', '--page', str(p), a.pdf], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(8)
-    sh('xdotool search --name Okular | head -1 | xargs -I{} xdotool windowsize {} 933 1250'); time.sleep(2)
-    sh('xdotool key ctrl+4'); time.sleep(1)   # herramienta de selección de texto
+RAW = {i + 1: t for i, t in enumerate(run(['pdftotext', '-raw', a.pdf, '-']).split('\f'))}
+VIVO = {'pag': None}
+def abrir(p, forzar=False):
+    """Okular se arranca UNA vez; después se salta de página con ctrl+g (rápido). Si falla, se relanza."""
+    if not forzar and VIVO['pag'] is not None and sh('pgrep -x okular').strip():
+        if VIVO['pag'] != p:
+            sh('xdotool mousemove 600 400'); sh('xdotool key ctrl+g'); time.sleep(0.3); sh(f'xdotool type --delay 20 {p}'); sh('xdotool key Return'); time.sleep(0.8)
+        VIVO['pag'] = p; return
+    sh('pkill okular'); time.sleep(0.5)
+    subprocess.Popen(['okular', '--page', str(p), a.pdf], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(60):
+        if sh('xdotool search --name Okular').strip(): break
+        time.sleep(0.5)
+    time.sleep(2)
+    sh('xdotool search --class okular | head -1 | xargs -I{} xdotool windowsize {} 1000 1390'); time.sleep(2)   # la ventana real es la de clase okular (el primer --name es un auxiliar de 3x3)
+    sh('xdotool mousemove 600 400'); time.sleep(0.2); sh('xdotool key ctrl+4'); time.sleep(0.5)   # herramienta de selección de texto
+    VIVO['pag'] = p
 
 def calib():
     im = ImageGrab.grab(xdisplay=a.display).convert('RGB'); Wd, H = im.size; x, y = 600, 62
@@ -72,12 +84,12 @@ def calib():
     return top, xl, max(xr - xl, 1)
 
 def copiar(p, A, B):
-    for _ in range(2):
-        abrir(p)
+    for intento in range(2):
+        abrir(p, forzar=(intento == 1))
         top, xl, wd = calib(); s = wd / pw; px = lambda x, y: (int(xl + x * s), int(top + y * s))
         P, Q = px(*A), px(*B)
-        sh(f'xdotool mousemove {P[0]} {P[1]} mousedown 1 mousemove {P[0]+40} {P[1]+60} mousemove {Q[0]} {Q[1]} mousemove {Q[0]+2} {Q[1]+1} mouseup 1'); time.sleep(1)
-        sh('xdotool key ctrl+c'); time.sleep(1)
+        sh(f'xdotool mousemove {P[0]} {P[1]} mousedown 1 mousemove {P[0]+40} {P[1]+60} mousemove {Q[0]} {Q[1]} mousemove {Q[0]+2} {Q[1]+1} mouseup 1'); time.sleep(0.4)
+        sh('xdotool key ctrl+c'); time.sleep(0.4)
         got = [re.sub(r'\s+', ' ', l.strip()) for l in sh('xclip -selection clipboard -o').split('\n') if l.strip()]
         if len(got) >= 3: break
     return got
@@ -87,16 +99,27 @@ for f in srcs:
     todo = open(f, encoding='utf8').read().rstrip('\n').split('\n'); lines = [l for l in todo if l.strip()]
     if len(lines) < 3: continue
     nombre = os.path.relpath(f, a.src) + (' (con vista previa)' if con_vista(f) else '')
-    best = max(((sum(1 for l in lines if nos(l) in nos(T[p])), p) for p in W), default=(0, 1))
-    if best[0] < len(lines): print(nombre, 'NO APARECE ENTERO EN EL PDF', best); bad += 1; continue
-    p = best[1]; N = len(todo)
-    nums = [w for w in W[p] if w[4].isdigit() and w[0] < 110]; ft = lines[0].split()[0]; first = None
-    for n1 in [w for w in nums if w[4] == '1']:
-        c = [w for w in W[p] if abs((w[1]+w[3])/2 - (n1[1]+n1[3])/2) < 2 and w[0] > n1[2] + 3 and w[4] == ft]
-        if c: first = c[0]; break
-    nN = [w for w in nums if w[4] == str(N) and first and w[1] > first[1] - 1]
-    if first is None or not nN: print(nombre, 'SIN ANCLA (¿no es una tabla con números de línea?)'); bad += 1; continue
-    nN = min(nN, key=lambda w: w[1]); rowN = [w for w in W[p] if abs((w[1]+w[3])/2 - (nN[1]+nN[3])/2) < 2 and w[0] > nN[2] + 3]
+    # páginas candidatas: texto crudo de pdftotext (el orden de -bbox parte las líneas con comentarios)
+    cand = [p for p in range(1, npages + 1) if all(nos(l) in nos(RAW[p]) for l in lines)]
+    if not cand: print(nombre, 'NO APARECE ENTERO EN EL PDF'); bad += 1; continue
+    N = len(todo); ft = lines[0].split()[0]; sel = None
+    rowtxt = lambda p, y, x0: nos(''.join(w[4] for w in sorted([w for w in W[p] if abs((w[1]+w[3])/2 - y) < 2 and w[0] > x0], key=lambda w: w[0])))
+    for p in cand:
+        if p not in W: continue
+        nums = [w for w in W[p] if w[4].isdigit() and w[0] < 110]
+        for n1 in [w for w in nums if w[4] == '1']:
+            c = [w for w in W[p] if abs((w[1]+w[3])/2 - (n1[1]+n1[3])/2) < 2 and w[0] > n1[2] + 3 and w[4] == ft]
+            if not c: continue
+            nNs = [w for w in nums if w[4] == str(N) and w[1] > n1[1]]
+            if not nNs: continue
+            nN = min(nNs, key=lambda w: w[1]); yN = (nN[1] + nN[3]) / 2
+            if any(w[4] == '1' and n1[1] < w[1] < nN[1] for w in nums): continue   # otro listado empieza entre medias
+            if rowtxt(p, yN, nN[2] + 3) == nos(todo[-1]) or not nos(todo[-1]):
+                sel = (p, c[0], nN); break
+        if sel: break
+    if not sel: print(nombre, 'SIN ANCLA (¿no es una tabla con números de línea?)'); bad += 1; continue
+    p, first, nN = sel
+    rowN = [w for w in W[p] if abs((w[1]+w[3])/2 - (nN[1]+nN[3])/2) < 2 and w[0] > nN[2] + 3]
     last = max(rowN, key=lambda w: w[2]); yc = lambda w: (w[1] + w[3]) / 2
     exp = [re.sub(r'\s+', ' ', l.strip()) for l in lines]; estado = []
     for nom, A, B in (('exacta', (first[0] + .3, yc(first)), (last[2] + 3, yc(last))),

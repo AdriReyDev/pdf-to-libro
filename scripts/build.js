@@ -5,7 +5,7 @@ const req = m => require(require.resolve(m, { paths: [process.cwd(), __dirname, 
 const hljs = req('highlight.js'), { chromium } = req('playwright');
 // BASE = carpeta del libro (donde están cap/, src/, img/, book.json y estilo.css). Los scripts viven en scripts/.
 const BASE = process.env.LIBRO_DIR ? path.resolve(process.env.LIBRO_DIR) : process.cwd(), CAP = path.join(BASE, 'cap');
-const CFG = Object.assign({ titulo: 'Libro de texto', idioma: 'es', acento: '#dd6b20', cabecera_libro: '',
+const CFG = Object.assign({ titulo: 'Libro de texto', idioma: 'es', acento: '#dd6b20', cabecera_libro: '', listado_partible_desde: 0,
   etiquetas: { listado: 'Listado', figura: 'Figura', vista_previa: 'Vista previa', salida: 'Salida de una ejecución real' } },
   fs.existsSync(path.join(BASE, 'book.json')) ? JSON.parse(fs.readFileSync(path.join(BASE, 'book.json'), 'utf8')) : {});
 CFG.etiquetas = Object.assign({ listado: 'Listado', figura: 'Figura', vista_previa: 'Vista previa', salida: 'Salida de una ejecución real' }, CFG.etiquetas);
@@ -27,14 +27,18 @@ function code(name, note) {
     const pre = open.join(''), tags = l.match(/<span[^>]*>|<\/span>/g) || [];
     for (const t of tags) t.startsWith('</') ? open.pop() : open.push(t);
     l = l.replace(/^ +/, m => ' '.repeat(Math.max(1, Math.round(m.length * SANGRIA))));
-    return `<tr><td class="n">${i + 1}</td><td class="l">${pre + l + '</span>'.repeat(open.length) || ' '}</td></tr>`;
+    return `<tr${l.trim() === '' ? ' class="v"' : ''}><td class="n">${i + 1}</td><td class="l">${pre + l + '</span>'.repeat(open.length) || ' '}</td></tr>`;
   }).join('');
   // La nota va DEBAJO (nunca a la derecha del encabezado): un texto lateral rompe el orden de copia en Okular
   const nt = note ? `<div class="lpie">${note}</div>` : '';
   // Vista previa: si existe img/prev_<ruta con _ en vez de />.svg, va DEBAJO del código (nunca a su derecha)
   const stem = name.replace(/\//g, '_').replace(/\.[^.]+$/, ''), prev = path.join(BASE, 'img', `prev_${stem}.svg`);
   const vp = fs.existsSync(prev) && lines.length <= 36 ? `<div class="vp"><span class="vpe">${CFG.etiquetas.vista_previa}</span><img src="file://${prev}"/></div>` : '';
-  return `<div class="listado${lines.length > 44 ? ' largo' : ''}"><div class="lcab"><span class="ltag">${CFG.etiquetas.listado} ${num}</span><span class="lfile">${path.basename(name)}</span></div><div class="code"><table>${filas}</table></div>${nt}${vp}</div>`;
+  // Listados largos: se pueden partir ENTRE líneas (cada <tr> es atómico) para no dejar huecos de media página.
+  // Por defecto (listado_partible_desde = 0) NINGÚN listado se parte: así se copia entero sin cabeceras ni números de página en medio.
+  // Si se pone N > 0 en book.json, los listados de más de N líneas pueden partirse entre líneas (menos huecos, copia menos limpia).
+  const partible = CFG.listado_partible_desde > 0 && lines.length > CFG.listado_partible_desde;
+  return `<div class="listado${lines.length > 44 ? ' largo' : ''}${partible ? ' partible' : ''}"><div class="lcab"><span class="ltag">${CFG.etiquetas.listado} ${num}</span><span class="lfile">${path.basename(name)}</span></div><div class="code"><table>${filas}</table></div>${nt}${vp}</div>`;
 }
 function out(name, title) {
   const txt = fs.readFileSync(path.join(BASE, 'out', name + '.txt'), 'utf8').replace(/\s+$/, '');
@@ -56,7 +60,7 @@ function test(id) {
 }
 function respuestas(id) {
   const q = cargarTest(id);
-  return `<table class="respuestas"><tr><th>Nº</th><th>Respuesta</th><th>Justificación</th></tr>${q.map((p, i) => `<tr><td>${i + 1}</td><td>${LETRAS[p.correcta].toUpperCase()}</td><td>${p.explicacion}</td></tr>`).join('')}</table>`;
+  return `<table class="respuestas"><thead><tr><th>Nº</th><th>Respuesta</th><th>Justificación</th></tr></thead><tbody>${q.map((p, i) => `<tr><td>${i + 1}</td><td>${LETRAS[p.correcta].toUpperCase()}</td><td>${p.explicacion}</td></tr>`).join('')}</tbody></table>`;
 }
 // ---- Correcciones técnicas: correcciones.json -> {{correcciones:todas}} (anexo de validación) ----
 // Formato: [ { "id": "c1", "pagina": 3, "original": "...", "correcto": "...", "fuente": "..." } ]
@@ -65,7 +69,7 @@ function correcciones() {
   const f = path.join(BASE, 'correcciones.json');
   if (!fs.existsSync(f)) return '<p>No se han detectado correcciones.</p>';
   const c = JSON.parse(fs.readFileSync(f, 'utf8')); CORR.push(...c.map(x => x.id));
-  return `<table class="corr"><tr><th>Pág. orig.</th><th>El original dice</th><th>Versión correcta</th><th>Fuente</th></tr>${c.map(x => `<tr><td>${x.pagina}</td><td>${x.original}</td><td>${x.correcto}</td><td>${x.fuente}</td></tr>`).join('')}</table>`;
+  return `<table class="corr"><thead><tr><th>Pág. orig.</th><th>El original dice</th><th>Versión correcta</th><th>Fuente</th></tr></thead><tbody>${c.map(x => `<tr><td>${x.pagina}</td><td>${x.original}</td><td>${x.correcto}</td><td>${x.fuente}</td></tr>`).join('')}</tbody></table>`;
 }
 const CORR = [];
 function proc(text) {
@@ -77,12 +81,33 @@ function proc(text) {
 // Cabeceras: Chromium no tiene string-set. Cada data-run se convierte en una página con nombre (r0, r1…)
 // con su propio @top-left. La unidad entera usa la página de su h1; tras <div class="run"> se envuelve
 // el resto del capítulo hasta el siguiente .run.
-const pagina = run => { runs.push(run); return `r${runs.length - 1}`; };
+// Las tablas del autor con la primera fila de <th> (sin <thead>) se convierten: la cabecera se repite si la tabla se parte entre páginas.
+function tablas(h) {
+  return h.replace(/<table([^>]*)>([\s\S]*?)<\/table>/g, (m, at, inner) => {
+    if (/<thead|<tbody/.test(inner)) return m;
+    const i = inner.indexOf('</tr>'); if (i < 0) return m;
+    const fila = inner.slice(0, i + 5), resto = inner.slice(i + 5);
+    return /<th[\s>]/.test(fila) ? `<table${at}><thead>${fila}</thead><tbody>${resto}</tbody></table>` : m;
+  });
+}
+// Cabeceras de página. Cambiar de página con nombre FUERZA un salto de página, así que:
+//  - cada unidad usa su propio nombre (el texto completo de su data-run: «Unidad 1 · Título»);
+//  - los <div class="run"> de un mismo capítulo (solucionario, anexos…) que solo se diferencian después de « · » comparten
+//    cabecera (la parte anterior a « · », p. ej. «Solucionario») y NO fuerzan salto: así no quedan páginas a medias entre unidades.
+//    Si de verdad quieres un salto y otra cabecera, añade data-salto al div: <div class="run" data-run="…" data-salto></div>.
+const nombres = new Map();
+const pagina = (run, clave = run) => {
+  if (!nombres.has(clave)) { runs.push(run); nombres.set(clave, `r${runs.length - 1}`); }
+  return nombres.get(clave);
+};
 function cabeceras(cap) {
   cap = cap.replace(/(<section class="unidad[^"]*")([\s\S]*?\bdata-run="([^"]+)")/g, (m, a, b, run) => `${a} style="page:${pagina(run)}"${b}`);
-  const partes = cap.split(/<div class="run" data-run="([^"]+)"><\/div>/);
+  const partes = cap.split(/<div class="run" data-run="([^"]+)"( data-salto(?:="[^"]*")?)?><\/div>/);
   let res = partes[0];
-  for (let i = 1; i < partes.length; i += 2) res += `<div class="run" style="page:${pagina(partes[i])}">${partes[i + 1]}</div>`;
+  for (let i = 1; i < partes.length; i += 3) {
+    const run = partes[i], salto = !!partes[i + 1], prefijo = run.split(' · ')[0];
+    res += `<div class="run" style="page:${salto ? pagina(run) : pagina(prefijo)}">${partes[i + 2]}</div>`;
+  }
   return res;
 }
 function toc(body, pages) {
@@ -119,7 +144,7 @@ function paginas(pdf, body) {
 }
 (async () => {
   st.unit = '0';
-  let body = ORDER.filter(n => fs.existsSync(path.join(CAP, n + '.html'))).map(n => cabeceras(proc(fs.readFileSync(path.join(CAP, n + '.html'), 'utf8')))).join('');
+  let body = ORDER.filter(n => fs.existsSync(path.join(CAP, n + '.html'))).map(n => cabeceras(tablas(proc(fs.readFileSync(path.join(CAP, n + '.html'), 'utf8'))))).join('');
   const cssPath = fs.existsSync(path.join(BASE, 'estilo.css')) ? path.join(BASE, 'estilo.css') : path.join(__dirname, '..', 'assets', 'estilo.css');
   const css = `:root{--acento:${CFG.acento}}\n` + fs.readFileSync(cssPath, 'utf8');
   const br = await chromium.launch(), pg = await br.newPage();
